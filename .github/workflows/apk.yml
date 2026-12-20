@@ -1,0 +1,38 @@
+name: APK derle
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: APK oluştur
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: bash build.sh
+
+      - name: APK'yı yükle (Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrtakAkil-apk
+          path: OrtakAkil.apk
+
+      - name: İndirme sayfası (Releases)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ortak-akil-${{ github.run_number }}
+          name: Ortak Akıl (derleme ${{ github.run_number }})
+          body: "Telefona indir: aşağıdaki OrtakAkil.apk dosyasına dokun. Gemini + Claude eşit ekip (50/50)."
+          files: OrtakAkil.apk

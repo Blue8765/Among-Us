@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ortak Akıl — Gemini + Claude</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1f232c; --line:#2a2f3a; --text:#e8eaef; --muted:#9aa2b1;
+    --gem:#4f8cff; --gem-bg:#14213d; --cla:#e8875b; --cla-bg:#3a2218; --ok:#3ccf91; --ok-bg:#12301f; --err:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px}
+  body{display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .logo{width:30px;height:30px;position:relative;flex:none}
+  .logo i{position:absolute;width:20px;height:20px;border-radius:50%;top:5px;opacity:.95}
+  .logo i:first-child{left:0;background:var(--gem)} .logo i:last-child{right:0;background:var(--cla);mix-blend-mode:screen}
+  header h1{font-size:17px;margin:0;flex:1;font-weight:650}
+  header h1 small{display:block;font-size:11.5px;color:var(--muted);font-weight:400}
+  .iconbtn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 11px;font-size:14px}
+  #modes{display:flex;gap:6px;overflow-x:auto;padding:9px 12px;background:var(--panel);border-bottom:1px solid var(--line);scrollbar-width:none}
+  #modes::-webkit-scrollbar{display:none}
+  .chip{flex:none;border:1px solid var(--line);background:var(--panel2);color:var(--muted);border-radius:999px;padding:7px 12px;font-size:13px;white-space:nowrap}
+  .chip.on{color:#fff;border-color:#6d7cff;background:#262c4a}
+  #loadbar{display:flex;align-items:center;gap:10px;padding:6px 12px;font-size:12px;color:var(--muted);background:var(--panel);border-bottom:1px solid var(--line)}
+  #loadbar #loadtxt{flex:1}
+  #loadbar .bar{width:90px;height:7px;border-radius:9px;overflow:hidden;display:flex;background:var(--panel2)}
+  #barg{background:var(--gem)} #barc{background:var(--cla)}
+  #chat{flex:1;overflow-y:auto;padding:14px 12px 20px;display:flex;flex-direction:column;gap:10px}
+  .empty{margin:auto;text-align:center;color:var(--muted);max-width:330px;line-height:1.5}
+  .empty b{color:var(--text)}
+  .msg{border-radius:14px;padding:10px 12px;line-height:1.5;max-width:100%;overflow-wrap:anywhere;border:1px solid transparent}
+  .msg .who{font-size:12px;font-weight:650;margin-bottom:4px;display:flex;align-items:center;gap:6px}
+  .msg .who .dot{width:8px;height:8px;border-radius:50%}
+  .user{align-self:flex-end;background:#2b3150;max-width:88%}
+  .user .who{color:#b9c2ff}
+  .gem{background:var(--gem-bg);border-color:#24365e} .gem .who{color:var(--gem)} .gem .dot{background:var(--gem)}
+  .cla{background:var(--cla-bg);border-color:#58321f} .cla .who{color:var(--cla)} .cla .dot{background:var(--cla)}
+  .fin{background:var(--ok-bg);border-color:#1f5a3a} .fin .who{color:var(--ok)} .fin .dot{background:var(--ok)}
+  .err{background:#3a1717;border-color:#6a2a2a;color:#ffd0d0}
+  .step{font-size:11px;color:var(--muted);font-weight:400;margin-left:auto}
+  .collapsed .body{max-height:120px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,transparent)}
+  .toggle{background:none;border:none;color:var(--muted);font-size:12px;padding:4px 0 0}
+  .actions{display:flex;gap:8px;margin-top:8px}
+  .actions button{background:#1b4a32;border:1px solid #2b6e4b;color:#d7ffe9;border-radius:8px;padding:5px 10px;font-size:12.5px}
+  .typing{display:inline-flex;gap:4px;padding:4px 0}
+  .typing span{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.4;animation:b 1s infinite}
+  .typing span:nth-child(2){animation-delay:.15s}.typing span:nth-child(3){animation-delay:.3s}
+  @keyframes b{50%{opacity:1;transform:translateY(-3px)}}
+  .body p{margin:.35em 0} .body h1,.body h2,.body h3,.body h4{margin:.6em 0 .3em;font-size:1.05em}
+  .body ul,.body ol{margin:.3em 0;padding-left:1.3em}
+  .body pre{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:9px;overflow-x:auto;font-size:13px}
+  .body code{background:#0b0d11;border-radius:4px;padding:1px 4px;font-size:13px}
+  .body pre code{background:none;padding:0}
+  footer{padding:9px 10px calc(9px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line);display:flex;gap:8px;align-items:flex-end}
+  #inp{flex:1;resize:none;max-height:140px;min-height:44px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:11px 12px;font:inherit;outline:none}
+  #send{flex:none;height:44px;min-width:62px;border:none;border-radius:12px;background:linear-gradient(90deg,var(--gem),var(--cla));color:#fff;font-weight:700;font-size:14px}
+  #send.stop{background:#8b2d2d}
+  /* settings */
+  #settings{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;z-index:10}
+  #settings.open{display:flex}
+  .sheet{background:var(--panel);width:100%;max-height:92%;overflow-y:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+  .sheet h2{margin:0 0 12px;font-size:17px;display:flex;justify-content:space-between;align-items:center}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+  .card h3{margin:0 0 8px;font-size:14px;display:flex;align-items:center;gap:7px}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:8px 0 4px}
+  input[type=password],input[type=text],select{width:100%;background:#0f1218;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:10px;font:inherit;font-size:14px}
+  .row{display:flex;gap:8px;align-items:center}
+  .row > *{flex:1}
+  .small{font-size:12px;color:var(--muted);line-height:1.45;margin-top:6px}
+  .small a{color:#8fb0ff}
+  .btn{background:#2a3350;border:1px solid #3a4670;color:#fff;border-radius:9px;padding:9px 12px;font-size:13.5px}
+  .btn.full{width:100%;margin-top:6px;background:linear-gradient(90deg,var(--gem),var(--cla));border:none;font-weight:700;padding:12px}
+  .check{display:flex;gap:9px;align-items:flex-start;font-size:13.5px;margin:8px 0;color:var(--text)}
+  .check input{margin-top:3px}
+  .status{font-size:12px;margin-top:6px}
+  .status.ok{color:var(--ok)} .status.bad{color:var(--err)}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i></i><i></i></div>
+  <h1>Ortak Akıl<small>Gemini + Claude birlikte çalışır</small></h1>
+  <button class="iconbtn" id="newChat" title="Yeni sohbet">＋ Yeni</button>
+  <button class="iconbtn" id="openSettings" title="Ayarlar">⚙︎</button>
+</header>
+
+<div id="modes"></div>
+<div id="loadbar"><span id="loadtxt"></span><span class="bar"><i id="barg"></i><i id="barc"></i></span></div>
+<main id="chat"></main>
+
+<footer>
+  <textarea id="inp" rows="1" placeholder="Görevi yaz…"></textarea>
+  <button id="send">Gönder</button>
+</footer>
+
+<div id="settings">
+  <div class="sheet">
+    <h2>Ayarlar <button class="iconbtn" id="closeSettings">Kapat</button></h2>
+
+    <div class="card">
+      <h3><span style="width:10px;height:10px;border-radius:50%;background:var(--gem)"></span>Gemini</h3>
+      <label>Gemini API anahtarı</label>
+      <input type="password" id="gemKey" placeholder="AIza..." autocomplete="off">
+      <div class="small">Ücretsiz alınır: <a href="#" data-url="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a> → “Create API key”.</div>
+      <label>Gemini modeli</label>
+      <div class="row"><select id="gemModel"></select><button class="btn" id="gemFetch" style="flex:none">Modelleri getir</button></div>
+      <div class="status" id="gemStatus"></div>
+    </div>
+
+    <div class="card">
+      <h3><span style="width:10px;height:10px;border-radius:50%;background:var(--cla)"></span>Claude</h3>
+      <label>Claude API anahtarı</label>
+      <input type="password" id="claKey" placeholder="sk-ant-..." autocomplete="off">
+      <div class="small">Buradan alınır: <a href="#" data-url="https://console.anthropic.com/settings/keys">console.anthropic.com</a>. Claude API ücretlidir: hesaba kredi yüklenmeden anahtar çalışmaz (Claude uygulama aboneliği API'yi kapsamaz).</div>
+      <label>Claude modeli</label>
+      <div class="row"><select id="claModel"></select><button class="btn" id="claFetch" style="flex:none">Modelleri getir</button></div>
+      <div class="status" id="claStatus"></div>
+    </div>
+
+    <div class="card">
+      <h3>Ekip ayarları</h3>
+      <label class="check"><input type="checkbox" id="showDrafts" checked> <span>Ara adımları (taslak, inceleme) sohbette göster</span></label>
+    </div>
+
+    <button class="btn full" id="saveSettings">Kaydet</button>
+    <div class="small" style="text-align:center;margin-top:10px">Anahtarlar sadece bu telefonda saklanır, başka bir yere gönderilmez (yalnızca Google ve Anthropic'e istek atarken kullanılır).</div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ---------------- ayarlar ---------------- */
+const DEF = {
+  gemKey:"", claKey:"",
+  gemModel:"gemini-2.5-flash", claModel:"claude-sonnet-5-5",
+  mode:"debate", nextLead:"gem", showDrafts:true
+};
+const S = Object.assign({}, DEF, load("oa_settings", {}));
+if (["debate","team","duo","gem","cla"].indexOf(S.mode)<0) S.mode = "debate";
+function load(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
+function save(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+
+const MODES = [
+  {id:"debate",  label:"💬 Tartışsınlar"},
+  {id:"team",    label:"🤝 Ekip (sırayla)"},
+  {id:"duo",     label:"⚖️ İkisi ayrı yazsın, birleşsin"},
+  {id:"gem",     label:"Sadece Gemini"},
+  {id:"cla",     label:"Sadece Claude"}
+];
+const NAME = {gem:"Gemini", cla:"Claude"};
+
+/* ---------------- ağ (Android köprüsü veya fetch) ---------------- */
+let seq = 0; const pending = {};
+window.__nativeCb = function(id, status, text){
+  const p = pending[id]; if(!p) return; delete pending[id];
+  p({status:status, text:text});
+};
+function http(method, url, headers, body){
+  if (window.AndroidBridge && AndroidBridge.request){
+    return new Promise(function(res){
+      const id = String(++seq); pending[id] = res;
+      AndroidBridge.request(id, method, url, JSON.stringify(headers||{}), body==null ? "" : JSON.stringify(body));
+    });
+  }
+  const opt = {method:method, headers:headers||{}};
+  if (body!=null) opt.body = JSON.stringify(body);
+  return fetch(url, opt).then(function(r){ return r.text().then(function(t){ return {status:r.status, text:t}; }); })
+    .catch(function(e){ return {status:0, text:String(e && e.message || e)}; });
+}
+
+function friendlyError(who, r){
+  let msg = "";
+  try{ const j = JSON.parse(r.text); msg = (j.error && (j.error.message || j.error.type)) || ""; }catch(e){ msg = (r.text||"").slice(0,200); }
+  const s = r.status;
+  let hint = "";
+  if (s===0) hint = "İnternet bağlantısı yok ya da sunucuya ulaşılamadı.";
+  else if (s===400 && /credit|balance/i.test(msg)) hint = "Claude hesabında kredi yok. console.anthropic.com → Billing kısmından kredi yüklemelisin.";
+  else if (s===400 && /API key|API_KEY_INVALID/i.test(msg)) hint = who+" API anahtarı geçersiz. Ayarlardan kontrol et.";
+  else if (s===401 || s===403) hint = who+" API anahtarı geçersiz ya da yetkisiz. Ayarlardan kontrol et.";
+  else if (s===404) hint = "Model bulunamadı. Ayarlarda “Modelleri getir” deyip listeden başka bir model seç.";
+  else if (s===429) hint = who+" kullanım sınırı doldu, biraz bekleyip tekrar dene.";
+  else if (s>=500) hint = who+" sunucusu şu an yoğun, tekrar dene.";
+  return who+" hatası ("+s+"): "+(hint || msg || "bilinmeyen hata") + (hint && msg ? "\n\nAyrıntı: "+msg : "");
+}
+
+/* history: [{role:'user'|'assistant', text}] */
+async function askGemini(system, history){
+  if (!S.gemKey) throw new Error("Gemini API anahtarı yok. ⚙︎ Ayarlar'dan ekle.");
+  const contents = history.map(function(m){ return {role: m.role==="assistant" ? "model" : "user", parts:[{text:m.text}]}; });
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(S.gemModel)+":generateContent";
+  const r = await http("POST", url, {"Content-Type":"application/json","x-goog-api-key":S.gemKey},
+    {systemInstruction:{parts:[{text:system}]}, contents:contents, generationConfig:{maxOutputTokens:8192}});
+  if (r.status!==200) throw new Error(friendlyError("Gemini", r));
+  const j = JSON.parse(r.text);
+  const c = j.candidates && j.candidates[0];
+  const t = c && c.content && c.content.parts ? c.content.parts.filter(function(p){return p.text && !p.thought;}).map(function(p){return p.text;}).join("") : "";
+  if (!t) throw new Error("Gemini boş cevap döndürdü" + (c && c.finishReason ? " ("+c.finishReason+")" : "") + ". Tekrar dene.");
+  return t;
+}
+async function askClaude(system, history){
+  if (!S.claKey) throw new Error("Claude API anahtarı yok. ⚙︎ Ayarlar'dan ekle.");
+  const msgs = mergeRoles(history.map(function(m){ return {role:m.role, content:m.text}; }));
+  const r = await http("POST", "https://api.anthropic.com/v1/messages",
+    {"Content-Type":"application/json","x-api-key":S.claKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+    {model:S.claModel, max_tokens:8192, system:system, messages:msgs});
+  if (r.status!==200) throw new Error(friendlyError("Claude", r));
+  const j = JSON.parse(r.text);
+  const t = (j.content||[]).filter(function(b){return b.type==="text";}).map(function(b){return b.text;}).join("");
+  if (!t) throw new Error("Claude boş cevap döndürdü. Tekrar dene.");
+  return t;
+}
+function mergeRoles(msgs){ // Claude aynı rolün art arda gelmesini istemez
+  const out = [];
+  msgs.forEach(function(m){
+    if (out.length && out[out.length-1].role===m.role) out[out.length-1].content += "\n\n"+m.content;
+    else out.push({role:m.role, content:m.content});
+  });
+  if (out.length && out[0].role!=="user") out.unshift({role:"user", content:"(önceki sohbet)"});
+  return out;
+}
+var ask = function(who, system, history){ return who==="gem" ? askGemini(system, history) : askClaude(system, history); };
+
+/* ---------------- ekip mantığı (50/50, patron yok) ---------------- */
+const BASE = "Ortak Akıl adlı bir uygulamada Gemini ve Claude EŞİT iki ekip arkadaşı olarak birlikte çalışıyor. Kimse patron değil, kimse diğerinin hakemi değil; iş yükü yarı yarıya paylaşılıyor. Kullanıcı hangi dilde yazdıysa o dilde (genelde Türkçe) cevap ver.";
+function other(w){ return w==="gem" ? "cla" : "gem"; }
+function sysDraft(me){ return BASE+" Sen "+NAME[me]+"'sin. Bu turda taslağı sen yazıyorsun. Görevi eksiksiz ve doğru çöz. "+NAME[other(me)]+" taslağını geliştirecek, sonra son kontrolü yine sen yapacaksın."; }
+function sysImprove(me){ return BASE+" Sen "+NAME[me]+"'sin. Ekip arkadaşın "+NAME[other(me)]+" bir taslak yazdı. Yanlışları düzelt, eksikleri tamamla, daha anlaşılır yap. Biçim:\n### Notlarım\n(en fazla 4 kısa madde)\n### Son Cevap\n(kullanıcıya verilecek tam cevap; “taslakta” gibi atıflar yapma)"; }
+function sysCheck(me){ return BASE+" Sen "+NAME[me]+"'sin. Ekip arkadaşın "+NAME[other(me)]+" bir cevap hazırladı. Eşit ortak olarak son kontrolü yap. Cevapta hata ya da önemli eksik yoksa SADECE “ONAY” yaz. Varsa düzeltilmiş tam cevabı ### Son Cevap başlığıyla yaz; ekip arkadaşının iyi kısımlarını koru."; }
+function sysSolo(me){ return BASE+" Sen "+NAME[me]+"'sin. Bu turda "+NAME[other(me)]+" ile aynı göreve ayrı ayrı cevap yazıyorsunuz, sonra birleştirilecek. Görevi eksiksiz ve doğru çöz."; }
+function sysMerge(me){ return BASE+" Sen "+NAME[me]+"'sin. Sen ve "+NAME[other(me)]+" aynı göreve ayrı cevaplar yazdınız. İki cevaba da EŞİT ağırlık ver: kendi cevabını kayırma, ikisinin en iyi kısımlarını al. Biçim:\n### Notlarım\n(en fazla 3 madde: iki cevap nerede ayrıştı, neyi neden seçtin)\n### Son Cevap\n(kullanıcıya verilecek tam cevap)"; }
+function sysOpen(me){ return BASE+" Sen "+NAME[me]+"'sin. Bu konuyu "+NAME[other(me)]+" ile tartışacaksınız ve bu turda tartışmayı sen açıyorsun. Görüşünü gerekçeleriyle, net ve kısa (en fazla ~200 kelime) yaz."; }
+function sysReply(me){ return BASE+" Sen "+NAME[me]+"'sin ve "+NAME[other(me)]+" ile tartışıyorsunuz. Onun son söylediklerine cevap ver: katıldığın ve katılmadığın yerleri gerekçesiyle yaz, kendi görüşünü savun ama haklı olduğu yeri açıkça kabul et. Kısa ve net yaz (en fazla ~200 kelime)."; }
+function sysSummary(me){ return BASE+" Sen "+NAME[me]+"'sin. "+NAME[other(me)]+" ile tartışmanız bitti. İki tarafa EŞİT davranarak tartışmayı özetle; kendini haklı çıkarmaya çalışma. Ekip arkadaşın bu özeti onaylayacak ya da düzeltecek. Biçim:\n### Anlaştığımız noktalar\n### Ayrıştığımız noktalar\n### Son Cevap\n(ikinizin birlikte savunabileceği sonuç)"; }
+function sysSign(me){ return BASE+" Sen "+NAME[me]+"'sin. "+NAME[other(me)]+" tartışmanızın ortak özetini yazdı. Senin görüşlerin adil ve doğru yansıtılmışsa SADECE “ONAY” yaz. Yansıtılmamışsa ya da sonuç yanlışsa özetin düzeltilmiş tam halini aynı başlıklarla (### Anlaştığımız noktalar / ### Ayrıştığımız noktalar / ### Son Cevap) yaz."; }
+
+function extractFinal(t){
+  const m = t.split(/^#{1,4}\s*Son Cevap\s*$/mi);
+  return (m.length>1 ? m[m.length-1] : t).trim();
+}
+function isOk(t){ return /^\W*ONAY\W*$/i.test(t.trim()); }
+
+let history = load("oa_history", []); // sadece kullanıcı mesajları + ortak son cevaplar
+let busy = false, runId = 0;
+let LOAD = load("oa_load", {gem:0, cla:0});
+const _ask = ask;
+ask = function(who, system, hist){ LOAD[who]++; save("oa_load", LOAD); renderLoad(); return _ask(who, system, hist); };
+
+async function run(task){
+  const my = ++runId;
+  const alive = function(){ return my===runId; };
+  const ctx = history.slice(-12);
+  const withTask = ctx.concat([{role:"user", text:task}]);
+  const mode = S.mode;
+  let final = "", by = "Gemini + Claude (eşit)";
+  const A = S.nextLead || "gem", B = other(A);   // A bu turda başlar; sonraki mesajda B başlar
+
+  if (mode==="gem" || mode==="cla"){
+    const b = bubble(mode, NAME[mode], "");
+    const t = await ask(mode, BASE+" Bu turda sadece sen ("+NAME[mode]+") cevap veriyorsun.", withTask);
+    if (!alive()) return; fill(b, t);
+    final = t; by = NAME[mode];
+    addFinalActions(b, t);
+  }
+  else if (mode==="team"){
+    const b1 = bubble(A, NAME[A], "1 · taslak");
+    const draft = await ask(A, sysDraft(A), withTask);
+    if (!alive()) return; fill(b1, draft); collapse(b1);
+    const b2 = bubble(B, NAME[B], "2 · geliştirme");
+    const imp = await ask(B, sysImprove(B), ctx.concat([{role:"user", text:"KULLANICININ GÖREVİ:\n"+task+"\n\n---\n"+NAME[A].toUpperCase()+"'NİN TASLAĞI:\n"+draft}]));
+    if (!alive()) return; fill(b2, imp); collapse(b2);
+    final = extractFinal(imp);
+    const b3 = bubble(A, NAME[A], "3 · son kontrol");
+    const chk = await ask(A, sysCheck(A), ctx.concat([{role:"user", text:"KULLANICININ GÖREVİ:\n"+task+"\n\n---\n"+NAME[B].toUpperCase()+"'UN HAZIRLADIĞI CEVAP:\n"+final}]));
+    if (!alive()) return; fill(b3, chk); collapse(b3);
+    if (!isOk(chk)) final = extractFinal(chk);
+    showFinal(final, by);
+  }
+  else if (mode==="duo"){
+    const bA = bubble(A, NAME[A], "1 · ayrı cevap"), bB = bubble(B, NAME[B], "1 · ayrı cevap");
+    const res = await Promise.allSettled([ask(A, sysSolo(A), withTask), ask(B, sysSolo(B), withTask)]);
+    if (!alive()) return;
+    const ra = res[0], rb = res[1];
+    if (ra.status==="fulfilled") { fill(bA, ra.value); collapse(bA); } else errInto(bA, ra.reason);
+    if (rb.status==="fulfilled") { fill(bB, rb.value); collapse(bB); } else errInto(bB, rb.reason);
+    if (ra.status!=="fulfilled" && rb.status!=="fulfilled") return;
+    if (ra.status!=="fulfilled" || rb.status!=="fulfilled"){
+      final = ra.status==="fulfilled" ? ra.value : rb.value;
+      showFinal(final, (ra.status==="fulfilled" ? NAME[A] : NAME[B])+" (diğeri hata verdi)");
+    } else {
+      const bm = bubble(A, NAME[A], "2 · birleştirme");
+      const m = await ask(A, sysMerge(A), ctx.concat([{role:"user", text:"KULLANICININ GÖREVİ:\n"+task+"\n\n---\n"+NAME[A].toUpperCase()+"'NİN (SENİN) CEVABIN:\n"+ra.value+"\n\n---\n"+NAME[B].toUpperCase()+"'NİN CEVABI:\n"+rb.value}]));
+      if (!alive()) return; fill(bm, m); collapse(bm);
+      final = extractFinal(m);
+      const bc = bubble(B, NAME[B], "2 · onay");
+      const chk = await ask(B, sysCheck(B), ctx.concat([{role:"user", text:"KULLANICININ GÖREVİ:\n"+task+"\n\n---\nSENİN İLK CEVABIN:\n"+rb.value+"\n\n---\n"+NAME[A].toUpperCase()+"'NİN BİRLEŞTİRDİĞİ CEVAP:\n"+final}]));
+      if (!alive()) return; fill(bc, chk); collapse(bc);
+      if (!isOk(chk)) final = extractFinal(chk);
+      showFinal(final, by);
+    }
+  }
+  else if (mode==="debate"){
+    const log = [];
+    function transcript(){ return log.map(function(x){ return NAME[x.w].toUpperCase()+":\n"+x.t; }).join("\n\n---\n"); }
+    const plan = [[A,"1. tur · açılış",sysOpen],[B,"1. tur · cevap",sysReply],[A,"2. tur · karşılık",sysReply],[B,"2. tur · karşılık",sysReply]];
+    for (let i=0;i<plan.length;i++){
+      const w = plan[i][0];
+      const b = bubble(w, NAME[w], plan[i][1]);
+      const msg = i===0 ? withTask : ctx.concat([{role:"user", text:"KONU:\n"+task+"\n\n---\nŞU ANA KADARKİ TARTIŞMA:\n"+transcript()}]);
+      const t = await ask(w, plan[i][2](w), msg);
+      if (!alive()) return; fill(b, t); collapse(b);
+      log.push({w:w, t:t});
+    }
+    const bs = bubble(A, NAME[A], "ortak özet");
+    const sum = await ask(A, sysSummary(A), ctx.concat([{role:"user", text:"KONU:\n"+task+"\n\n---\nTARTIŞMA:\n"+transcript()}]));
+    if (!alive()) return; fill(bs, sum); collapse(bs);
+    const bo = bubble(B, NAME[B], "onay");
+    const sign = await ask(B, sysSign(B), ctx.concat([{role:"user", text:"KONU:\n"+task+"\n\n---\nTARTIŞMA:\n"+transcript()+"\n\n---\n"+NAME[A].toUpperCase()+"'NİN YAZDIĞI ORTAK ÖZET:\n"+sum}]));
+    if (!alive()) return; fill(bo, sign); collapse(bo);
+    const agreed = isOk(sign) ? sum : sign;
+    final = agreed.replace(/^#{1,4}\s*Son Cevap\s*$/mi, "### Ortak Sonuç").trim();
+    showFinal(final, by);
+  }
+
+  if (mode!=="gem" && mode!=="cla"){ S.nextLead = B; save("oa_settings", S); renderLoad(); }
+  if (final){
+    history.push({role:"user", text:task}, {role:"assistant", text:extractFinal(final.replace(/### Ortak Sonuç/,"### Son Cevap"))});
+    history = history.slice(-30); save("oa_history", history);
+  }
+}
+
+/* ---------------- arayüz ---------------- */
+const chat = document.getElementById("chat"), inp = document.getElementById("inp"), sendBtn = document.getElementById("send");
+
+function esc(s){ return s.replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function md(src){
+  const blocks = []; let s = src.replace(/```[^\n]*\n([\s\S]*?)```/g, function(_, code){ blocks.push(code); return "\u0000"+(blocks.length-1)+"\u0000"; });
+  s = esc(s);
+  const lines = s.split("\n"); let html = "", list = null;
+  function closeList(){ if (list){ html += "</"+list+">"; list = null; } }
+  lines.forEach(function(l){
+    let m;
+    if ((m = l.match(/^\u0000(\d+)\u0000$/))) { closeList(); html += "<pre><code>"+esc(blocks[+m[1]])+"</code></pre>"; return; }
+    if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { closeList(); html += "<h4>"+inline(m[2])+"</h4>"; return; }
+    if ((m = l.match(/^\s*[-*•]\s+(.*)$/))) { if (list!=="ul"){ closeList(); html += "<ul>"; list="ul"; } html += "<li>"+inline(m[1])+"</li>"; return; }
+    if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list!=="ol"){ closeList(); html += "<ol>"; list="ol"; } html += "<li>"+inline(m[1])+"</li>"; return; }
+    closeList();
+    if (l.trim()==="") return;
+    html += "<p>"+inline(l)+"</p>";
+  });
+  closeList();
+  return html.replace(/\u0000(\d+)\u0000/g, function(_, i){ return "<pre><code>"+esc(blocks[+i])+"</code></pre>"; });
+}
+function inline(t){
+  return t.replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+          .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>");
+}
+
+function clearEmpty(){ const e = chat.querySelector(".empty"); if (e) e.remove(); }
+function scrollDown(){ chat.scrollTop = chat.scrollHeight; }
+function bubble(cls, who, step){
+  clearEmpty();
+  const d = document.createElement("div");
+  d.className = "msg "+cls;
+  if (cls!=="user" && cls!=="fin" && !S.showDrafts && step) d.style.display = "none";
+  d.innerHTML = '<div class="who"><span class="dot"></span>'+esc(who)+(step?'<span class="step">'+esc(step)+'</span>':'')+'</div><div class="body"><span class="typing"><span></span><span></span><span></span></span></div>';
+  chat.appendChild(d); scrollDown(); return d;
+}
+function fill(b, text){ b.querySelector(".body").innerHTML = md(text); scrollDown(); }
+function collapse(b){
+  if (b.querySelector(".body").scrollHeight < 170) return;
+  b.classList.add("collapsed");
+  const t = document.createElement("button"); t.className = "toggle"; t.textContent = "▼ Tamamını göster";
+  t.onclick = function(){ const c = b.classList.toggle("collapsed"); t.textContent = c ? "▼ Tamamını göster" : "▲ Küçült"; };
+  b.appendChild(t);
+}
+function errInto(b, e){ b.className = "msg err"; b.querySelector(".body").textContent = String(e && e.message || e); }
+function showFinal(text, by){
+  const b = bubble("fin", "✅ Ortak Cevap · "+by, "");
+  fill(b, text); addFinalActions(b, text);
+}
+function addFinalActions(b, text){
+  const a = document.createElement("div"); a.className = "actions";
+  const c = document.createElement("button"); c.textContent = "Kopyala";
+  c.onclick = function(){ copyText(text); c.textContent = "Kopyalandı ✓"; setTimeout(function(){ c.textContent = "Kopyala"; }, 1500); };
+  a.appendChild(c); b.appendChild(a);
+}
+function copyText(t){
+  if (window.AndroidBridge && AndroidBridge.copy) { AndroidBridge.copy(t); return; }
+  if (navigator.clipboard) navigator.clipboard.writeText(t).catch(function(){});
+}
+function showEmpty(){
+  chat.innerHTML = '<div class="empty"><b>Gemini ve Claude eşit bir ekip.</b><br>Patron yok: iş yükü yarı yarıya. Her mesajda başlayan taraf değişir; biri yazdığını diğeri onaylar ya da düzeltir.<br><br>'+
+    ((!S.gemKey || !S.claKey) ? '⚠️ Başlamak için ⚙︎ <b>Ayarlar</b>\'dan API anahtarlarını ekle.' : 'Hazır! Bir şey sor.')+'</div>';
+}
+function renderModes(){
+  const box = document.getElementById("modes"); box.innerHTML = "";
+  MODES.forEach(function(m){
+    const c = document.createElement("button"); c.className = "chip"+(S.mode===m.id?" on":""); c.textContent = m.label;
+    c.onclick = function(){ S.mode = m.id; save("oa_settings", S); renderModes(); renderLoad(); };
+    box.appendChild(c);
+  });
+}
+function renderLoad(){
+  const t = LOAD.gem + LOAD.cla, g = t ? Math.round(LOAD.gem*100/t) : 50, c = 100-g;
+  const lead = NAME[S.nextLead||"gem"];
+  const lt = document.getElementById("loadtxt"); if (!lt) return;
+  lt.textContent = "İş yükü: Gemini %"+g+" · Claude %"+c+(S.mode==="gem"||S.mode==="cla" ? "" : " · sıradaki başlayan: "+lead);
+  document.getElementById("barg").style.width = g+"%"; document.getElementById("barc").style.width = c+"%";
+}
+function setBusy(v){ busy = v; sendBtn.textContent = v ? "Durdur" : "Gönder"; sendBtn.classList.toggle("stop", v); }
+
+sendBtn.onclick = async function(){
+  if (busy){ runId++; setBusy(false); const t = chat.querySelectorAll(".typing"); t.forEach(function(x){ const m = x.closest(".msg"); if (m) m.remove(); }); return; }
+  const task = inp.value.trim(); if (!task) return;
+  const need = S.mode==="gem" ? ["gem"] : S.mode==="cla" ? ["cla"] : ["gem","cla"];
+  const missing = need.filter(function(w){ return !(w==="gem" ? S.gemKey : S.claKey); });
+  if (missing.length){ openSettings(); setStatus(missing[0], "Bu mod için "+missing.map(function(w){return NAME[w];}).join(" ve ")+" anahtarı gerekli.", false); return; }
+  inp.value = ""; autoGrow();
+  const u = bubble("user", "Sen", ""); u.querySelector(".body").textContent = task;
+  setBusy(true);
+  const my = runId + 1;
+  try { await run(task); }
+  catch(e){
+    if (runId===my){
+      const t = chat.querySelectorAll(".typing"); const last = t[t.length-1];
+      const b = last ? last.closest(".msg") : bubble("err","Hata","");
+      t.forEach(function(x){ const m = x.closest(".msg"); if (m && m!==b) m.remove(); });
+      b.style.display = ""; errInto(b, e);
+    }
+  }
+  if (runId===my) setBusy(false);
+};
+function autoGrow(){ inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 140)+"px"; }
+inp.addEventListener("input", autoGrow);
+
+document.getElementById("newChat").onclick = function(){ if (busy) return; history = []; save("oa_history", history); LOAD = {gem:0, cla:0}; save("oa_load", LOAD); renderLoad(); showEmpty(); };
+
+/* ---------------- ayarlar paneli ---------------- */
+const $ = function(id){ return document.getElementById(id); };
+function fillSelect(sel, list, cur){
+  sel.innerHTML = "";
+  if (list.indexOf(cur) < 0) list = [cur].concat(list);
+  list.forEach(function(m){ const o = document.createElement("option"); o.value = m; o.textContent = m; if (m===cur) o.selected = true; sel.appendChild(o); });
+}
+function setStatus(w, msg, ok){ const el = $(w==="gem"?"gemStatus":"claStatus"); el.textContent = msg; el.className = "status "+(ok?"ok":"bad"); }
+function openSettings(){
+  $("gemKey").value = S.gemKey; $("claKey").value = S.claKey;
+  fillSelect($("gemModel"), load("oa_gem_models", []), S.gemModel);
+  fillSelect($("claModel"), load("oa_cla_models", []), S.claModel);
+  $("showDrafts").checked = S.showDrafts;
+  $("gemStatus").textContent = ""; $("claStatus").textContent = "";
+  $("settings").classList.add("open");
+}
+$("openSettings").onclick = openSettings;
+$("closeSettings").onclick = function(){ $("settings").classList.remove("open"); };
+$("settings").onclick = function(e){ if (e.target.id==="settings") $("settings").classList.remove("open"); };
+$("saveSettings").onclick = function(){
+  S.gemKey = $("gemKey").value.trim(); S.claKey = $("claKey").value.trim();
+  S.gemModel = $("gemModel").value || DEF.gemModel; S.claModel = $("claModel").value || DEF.claModel;
+  S.showDrafts = $("showDrafts").checked;
+  save("oa_settings", S); $("settings").classList.remove("open");
+  if (!chat.querySelector(".msg")) showEmpty();
+};
+$("gemFetch").onclick = async function(){
+  const key = $("gemKey").value.trim(); if (!key) return setStatus("gem","Önce anahtarı yaz.", false);
+  setStatus("gem","Kontrol ediliyor…", true);
+  const r = await http("GET", "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {"x-goog-api-key":key}, null);
+  if (r.status!==200) return setStatus("gem", friendlyError("Gemini", r), false);
+  const list = (JSON.parse(r.text).models||[])
+    .filter(function(m){ return (m.supportedGenerationMethods||[]).indexOf("generateContent")>=0 && /gemini/i.test(m.name) && !/embedding|tts|image|audio|live/i.test(m.name); })
+    .map(function(m){ return m.name.replace(/^models\//,""); });
+  save("oa_gem_models", list); fillSelect($("gemModel"), list, $("gemModel").value);
+  setStatus("gem","✓ Anahtar çalışıyor. "+list.length+" model bulundu.", true);
+};
+$("claFetch").onclick = async function(){
+  const key = $("claKey").value.trim(); if (!key) return setStatus("cla","Önce anahtarı yaz.", false);
+  setStatus("cla","Kontrol ediliyor…", true);
+  const r = await http("GET", "https://api.anthropic.com/v1/models?limit=100", {"x-api-key":key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"}, null);
+  if (r.status!==200) return setStatus("cla", friendlyError("Claude", r), false);
+  const list = (JSON.parse(r.text).data||[]).map(function(m){ return m.id; });
+  save("oa_cla_models", list);
+  let cur = $("claModel").value; if (list.length && list.indexOf(cur)<0) cur = list[0];
+  fillSelect($("claModel"), list, cur);
+  setStatus("cla","✓ Anahtar çalışıyor. "+list.length+" model bulundu. (Kredi yoksa yine de mesaj atılamaz.)", true);
+};
+document.querySelectorAll("a[data-url]").forEach(function(a){
+  a.onclick = function(e){ e.preventDefault(); const u = a.getAttribute("data-url");
+    if (window.AndroidBridge && AndroidBridge.openUrl) AndroidBridge.openUrl(u); else window.open(u, "_blank"); };
+});
+
+/* ---------------- başlat ---------------- */
+renderModes(); renderLoad();
+if (history.length){
+  clearEmpty();
+  history.forEach(function(m){
+    if (m.role==="user"){ const u = bubble("user","Sen",""); u.querySelector(".body").textContent = m.text; }
+    else { const b = bubble("fin","✅ Ortak Cevap",""); fill(b, m.text); addFinalActions(b, m.text); }
+  });
+} else showEmpty();
+</script>
+</body>
+</html>
