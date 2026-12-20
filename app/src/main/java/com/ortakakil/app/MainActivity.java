@@ -76,9 +76,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // Ayarlar paneli açıksa önce onu kapat
+        // Önizleme ya da ayarlar açıksa önce onu kapat
         web.evaluateJavascript(
-            "(function(){var s=document.getElementById('settings');if(s&&s.classList.contains('open')){s.classList.remove('open');return 'closed';}return 'none';})()",
+            "(function(){var p=document.getElementById('preview');if(p&&p.classList.contains('open')){document.getElementById('pvClose').click();return 'closed';}var s=document.getElementById('settings');if(s&&s.classList.contains('open')){s.classList.remove('open');return 'closed';}return 'none';})()",
             value -> {
                 if (value == null || !value.contains("closed")) {
                     MainActivity.super.onBackPressed();

@@ -58,6 +58,11 @@
   #send{flex:none;height:44px;min-width:62px;border:none;border-radius:12px;background:linear-gradient(90deg,var(--gem),var(--cla));color:#fff;font-weight:700;font-size:14px}
   #send.stop{background:#8b2d2d}
   /* settings */
+  #preview{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:20}
+  #preview.open{display:flex}
+  #preview .pvbar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line);font-size:14px}
+  #preview .pvbar span{flex:1}
+  #pvframe{flex:1;border:0;width:100%;background:#fff}
   #settings{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;z-index:10}
   #settings.open{display:flex}
   .sheet{background:var(--panel);width:100%;max-height:92%;overflow-y:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
@@ -94,6 +99,11 @@
   <textarea id="inp" rows="1" placeholder="Görevi yaz…"></textarea>
   <button id="send">Gönder</button>
 </footer>
+
+<div id="preview">
+  <div class="pvbar"><span>▶ Önizleme (Gemini + Claude'un yaptığı)</span><button class="iconbtn" id="pvReload">↻</button><button class="iconbtn" id="pvClose">Kapat</button></div>
+  <iframe id="pvframe" sandbox="allow-scripts allow-modals"></iframe>
+</div>
 
 <div id="settings">
   <div class="sheet">
@@ -135,14 +145,15 @@
 const DEF = {
   gemKey:"", claKey:"",
   gemModel:"gemini-2.5-flash", claModel:"claude-sonnet-5-5",
-  mode:"debate", nextLead:"gem", showDrafts:true
+  mode:"parts", nextLead:"gem", showDrafts:true
 };
 const S = Object.assign({}, DEF, load("oa_settings", {}));
-if (["debate","team","duo","gem","cla"].indexOf(S.mode)<0) S.mode = "debate";
+if (["parts","debate","team","duo","gem","cla"].indexOf(S.mode)<0) S.mode = "parts";
 function load(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
 function save(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 
 const MODES = [
+  {id:"parts",   label:"🧩 İş bölümü"},
   {id:"debate",  label:"💬 Tartışsınlar"},
   {id:"team",    label:"🤝 Ekip (sırayla)"},
   {id:"duo",     label:"⚖️ İkisi ayrı yazsın, birleşsin"},
@@ -186,12 +197,12 @@ function friendlyError(who, r){
 }
 
 /* history: [{role:'user'|'assistant', text}] */
-async function askGemini(system, history){
+async function askGemini(system, history, json){
   if (!S.gemKey) throw new Error("Gemini API anahtarı yok. ⚙︎ Ayarlar'dan ekle.");
   const contents = history.map(function(m){ return {role: m.role==="assistant" ? "model" : "user", parts:[{text:m.text}]}; });
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(S.gemModel)+":generateContent";
   const r = await http("POST", url, {"Content-Type":"application/json","x-goog-api-key":S.gemKey},
-    {systemInstruction:{parts:[{text:system}]}, contents:contents, generationConfig:{maxOutputTokens:8192}});
+    {systemInstruction:{parts:[{text:system}]}, contents:contents, generationConfig: json ? {maxOutputTokens:8192, responseMimeType:"application/json"} : {maxOutputTokens:16384}});
   if (r.status!==200) throw new Error(friendlyError("Gemini", r));
   const j = JSON.parse(r.text);
   const c = j.candidates && j.candidates[0];
@@ -204,7 +215,7 @@ async function askClaude(system, history){
   const msgs = mergeRoles(history.map(function(m){ return {role:m.role, content:m.text}; }));
   const r = await http("POST", "https://api.anthropic.com/v1/messages",
     {"Content-Type":"application/json","x-api-key":S.claKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
-    {model:S.claModel, max_tokens:8192, system:system, messages:msgs});
+    {model:S.claModel, max_tokens:16000, system:system, messages:msgs});
   if (r.status!==200) throw new Error(friendlyError("Claude", r));
   const j = JSON.parse(r.text);
   const t = (j.content||[]).filter(function(b){return b.type==="text";}).map(function(b){return b.text;}).join("");
@@ -220,7 +231,7 @@ function mergeRoles(msgs){ // Claude aynı rolün art arda gelmesini istemez
   if (out.length && out[0].role!=="user") out.unshift({role:"user", content:"(önceki sohbet)"});
   return out;
 }
-var ask = function(who, system, history){ return who==="gem" ? askGemini(system, history) : askClaude(system, history); };
+var ask = function(who, system, history, json){ return who==="gem" ? askGemini(system, history, json) : askClaude(system, history); };
 
 /* ---------------- ekip mantığı (50/50, patron yok) ---------------- */
 const BASE = "Ortak Akıl adlı bir uygulamada Gemini ve Claude EŞİT iki ekip arkadaşı olarak birlikte çalışıyor. Kimse patron değil, kimse diğerinin hakemi değil; iş yükü yarı yarıya paylaşılıyor. Kullanıcı hangi dilde yazdıysa o dilde (genelde Türkçe) cevap ver.";
@@ -245,7 +256,98 @@ let history = load("oa_history", []); // sadece kullanıcı mesajları + ortak s
 let busy = false, runId = 0;
 let LOAD = load("oa_load", {gem:0, cla:0});
 const _ask = ask;
-ask = function(who, system, hist){ LOAD[who]++; save("oa_load", LOAD); renderLoad(); return _ask(who, system, hist); };
+ask = function(who, system, hist, json){ LOAD[who]++; save("oa_load", LOAD); renderLoad(); return _ask(who, system, hist, json); };
+
+/* ---- İş bölümü: plan → paylaştır (50/50) → herkes kendi parçasını yapar → birleştir → kontrol ---- */
+const PLAN_FORMAT = 'SADECE şu biçimde geçerli JSON yaz, başka hiçbir şey yazma:\n{"ozet":"görevin 1-2 cümlelik özeti","teslimat":"metin" ya da "html","ortak_kurallar":"iki tarafın uyması gereken ortak isimler, değişkenler, dosya yapısı, stil vb.","parcalar":[{"baslik":"...","aciklama":"bu parçada tam olarak ne yapılacak","kim":"Gemini" ya da "Claude","neden":"bu parçayı neden o daha iyi yapar (kısa)"}]}';
+function sysPlan(me){ return BASE+" Sen "+NAME[me]+"'sin. Kullanıcı ikinizden birlikte bir iş istedi. Bu turda iş bölümü planını sen öneriyorsun. Görevi 4-8 parçaya böl (çift sayı tercih et). Her parçayı, o işte GERÇEKTEN daha iyi olan yapay zekaya ver (Gemini ya da Claude); kendini kayırma, dürüst ol. Ama yük 50/50 olmalı: iki tarafın parça sayısı eşit ve parçaların büyüklüğü benzer olsun. Görev bir oyun, site, uygulama ya da çalışan bir kod istiyorsa teslimat \"html\" olsun (tarayıcıda çalışan tek dosyalık HTML+CSS+JS; dış kütüphane ya da dosya kullanma). Değilse \"metin\". "+PLAN_FORMAT; }
+function sysPlanReview(me){ return BASE+" Sen "+NAME[me]+"'sin. "+NAME[other(me)]+" bir iş bölümü planı önerdi. Eşit ortak olarak incele: parçalar mantıklı mı, her parça gerçekten o işte iyi olana mı verilmiş, yük 50/50 mi? Plan iyiyse SADECE “ONAY” yaz. Değiştirmek istiyorsan planın düzeltilmiş tam halini yaz. "+PLAN_FORMAT; }
+function sysWork(me){ return BASE+" Sen "+NAME[me]+"'sin. İkiniz bir iş bölümü yaptınız. Şimdi SADECE sana verilen parçaları eksiksiz ve kaliteli yap; diğer tarafın parçalarını yapma (onlar sadece bilgi için). Ortak kurallara tam uy ki parçalar birleşince uyumlu olsun. Her parçaya “### Parça N: başlık” ile başla. Kod yazıyorsan kod bloklarına koy ve tam yaz, “...” ile kısaltma."; }
+function sysAssemble(me, html){ return BASE+" Sen "+NAME[me]+"'sin. İkiniz parçalarınızı bitirdiniz; birleştirme sırası sende. Parçaları birleştir, aralarındaki uyumsuzlukları düzelt, eksik bağlantıları tamamla. İki tarafın işine EŞİT saygı göster. Biçim:\n### Notlarım\n(en fazla 4 madde: neyi nasıl birleştirdin, neyi düzelttin)\n### Son Cevap\n"+(html ? "(tek bir ```html kod bloğu içinde, tarayıcıda doğrudan çalışan EKSİKSİZ tek dosya: <!DOCTYPE html> ile başlasın, CSS ve JS içinde olsun, dış dosya/kütüphane yok, telefonda dokunmatikle de oynanabilsin. Kodun altına 2-3 satır nasıl kullanılır yaz.)" : "(tüm parçaları düzenli ve bütün halde, kullanıcıya verilecek tam cevap)"); }
+function sysAssembleCheck(me, html){ return BASE+" Sen "+NAME[me]+"'sin. "+NAME[other(me)]+" parçaları birleştirdi. Eşit ortak olarak son kontrolü yap: senin parçaların doğru aktarılmış mı, hata var mı"+(html?", kod çalışır mı (sözdizimi hatası, tanımsız değişken, eksik fonksiyon)":"")+"? Sorun yoksa SADECE “ONAY” yaz. Varsa düzeltilmiş EKSİKSİZ hali ### Son Cevap başlığıyla yaz"+(html?" (yine tek ```html bloğu)":"")+"."; }
+
+function parsePlan(t){
+  try{
+    const a = t.indexOf("{"), b = t.lastIndexOf("}");
+    if (a<0 || b<a) return null;
+    const j = JSON.parse(t.slice(a, b+1));
+    if (!j.parcalar || !j.parcalar.length) return null;
+    j.parcalar.forEach(function(p){ p.kim = /gem/i.test(p.kim||"") ? "gem" : "cla"; });
+    j.teslimat = /html/i.test(j.teslimat||"") ? "html" : "metin";
+    return j;
+  }catch(e){ return null; }
+}
+function balancePlan(pl){ // 50/50 kuralı: iki tarafın parça sayısı en fazla 1 farklı olabilir
+  const notes = [];
+  for (let guard=0; guard<20; guard++){
+    const g = pl.parcalar.filter(function(p){return p.kim==="gem";}), c = pl.parcalar.filter(function(p){return p.kim==="cla";});
+    if (Math.abs(g.length - c.length) <= 1) break;
+    const heavy = g.length > c.length ? g : c, to = g.length > c.length ? "cla" : "gem";
+    const mv = heavy[heavy.length-1]; mv.kim = to; mv.neden = "50/50 denge için devredildi";
+    notes.push("“"+mv.baslik+"” dengeyi korumak için "+(to==="gem" ? "Gemini'ye" : "Claude'a")+" geçti.");
+  }
+  return notes;
+}
+function planMd(pl, notes){
+  let t = "**Plan:** "+(pl.ozet||"")+"\n\n";
+  pl.parcalar.forEach(function(p, i){ t += (i+1)+". "+(p.kim==="gem"?"🔵 **Gemini**":"🟠 **Claude**")+" · **"+p.baslik+"**: "+(p.aciklama||"")+(p.neden?" *("+p.neden+")*":"")+"\n"; });
+  const g = pl.parcalar.filter(function(p){return p.kim==="gem";}).length;
+  t += "\nYük: Gemini "+g+" parça · Claude "+(pl.parcalar.length-g)+" parça"+(pl.teslimat==="html"?" · Teslimat: çalışan HTML":"");
+  if (notes && notes.length) t += "\n\n"+notes.map(function(n){return "- "+n;}).join("\n");
+  if (pl.ortak_kurallar) t += "\n\n**Ortak kurallar:** "+pl.ortak_kurallar;
+  return t;
+}
+function workOrder(pl, me){
+  let mine = "", theirs = "";
+  pl.parcalar.forEach(function(p, i){
+    const line = "Parça "+(i+1)+": "+p.baslik+" — "+(p.aciklama||"")+"\n";
+    if (p.kim===me) mine += line; else theirs += line;
+  });
+  return "GÖREV ÖZETİ: "+(pl.ozet||"")+"\nTESLİMAT: "+(pl.teslimat==="html" ? "tek dosyalık çalışan HTML (sonunda birleştirilecek; sen kendi parçanın kodunu yaz)" : "metin")+"\nORTAK KURALLAR: "+(pl.ortak_kurallar||"-")+"\n\nSENİN PARÇALARIN (bunları yap):\n"+(mine||"(yok)")+"\n"+NAME[other(me)].toUpperCase()+"'NİN PARÇALARI (sadece bilgi için, yapma):\n"+(theirs||"(yok)");
+}
+
+async function runParts(task, ctx, withTask, A, B, alive){
+  // 1) A plan önerir
+  const b1 = bubble(A, NAME[A], "1 · iş bölümü önerisi");
+  const p1 = await ask(A, sysPlan(A), withTask, true);
+  if (!alive()) return "";
+  let plan = parsePlan(p1);
+  if (!plan) throw new Error(NAME[A]+" anlaşılır bir plan yazamadı. Tekrar dene ya da görevi biraz daha açık yaz.");
+  fill(b1, planMd(plan)); collapse(b1);
+  // 2) B planı onaylar ya da değiştirir
+  const b2 = bubble(B, NAME[B], "1 · plana onay / itiraz");
+  const p2 = await ask(B, sysPlanReview(B), ctx.concat([{role:"user", text:"KULLANICININ GÖREVİ:\n"+task+"\n\n---\n"+NAME[A].toUpperCase()+"'NİN ÖNERDİĞİ PLAN:\n"+JSON.stringify(plan)}]), true);
+  if (!alive()) return "";
+  const p2plan = isOk(p2) ? null : parsePlan(p2);
+  if (p2plan){ plan = p2plan; }
+  const notes = balancePlan(plan);
+  fill(b2, (p2plan ? "Planda değişiklik yaptım:\n\n" : "Plana katılıyorum ✓\n\n") + planMd(plan, notes)); collapse(b2);
+  const html = plan.teslimat==="html";
+  // 3) herkes kendi parçasını aynı anda yapar
+  const wA = bubble(A, NAME[A], "2 · kendi parçaları"), wB = bubble(B, NAME[B], "2 · kendi parçaları");
+  const res = await Promise.allSettled([
+    plan.parcalar.some(function(p){return p.kim===A;}) ? ask(A, sysWork(A), ctx.concat([{role:"user", text:"KULLANICININ GÖREVİ:\n"+task+"\n\n---\n"+workOrder(plan, A)}])) : Promise.resolve("(Bu turda parçam yok.)"),
+    plan.parcalar.some(function(p){return p.kim===B;}) ? ask(B, sysWork(B), ctx.concat([{role:"user", text:"KULLANICININ GÖREVİ:\n"+task+"\n\n---\n"+workOrder(plan, B)}])) : Promise.resolve("(Bu turda parçam yok.)")
+  ]);
+  if (!alive()) return "";
+  if (res[0].status!=="fulfilled"){ errInto(wA, res[0].reason); throw res[0].reason; }
+  if (res[1].status!=="fulfilled"){ errInto(wB, res[1].reason); throw res[1].reason; }
+  const outA = res[0].value, outB = res[1].value;
+  fill(wA, outA); collapse(wA); fill(wB, outB); collapse(wB);
+  // 4) B birleştirir (planı A yaptı), 5) A son kontrol eder → ikisi de 3'er istek
+  const bm = bubble(B, NAME[B], "3 · birleştirme");
+  const both = "KULLANICININ GÖREVİ:\n"+task+"\n\n---\nPLAN:\n"+JSON.stringify(plan)+"\n\n---\n"+NAME[A].toUpperCase()+"'NİN PARÇALARI:\n"+outA+"\n\n---\n"+NAME[B].toUpperCase()+"'NİN PARÇALARI:\n"+outB;
+  const m = await ask(B, sysAssemble(B, html), ctx.concat([{role:"user", text:both}]));
+  if (!alive()) return "";
+  fill(bm, m); collapse(bm);
+  let final = extractFinal(m);
+  const bc = bubble(A, NAME[A], "3 · son kontrol");
+  const chk = await ask(A, sysAssembleCheck(A, html), ctx.concat([{role:"user", text:both+"\n\n---\n"+NAME[B].toUpperCase()+"'NİN BİRLEŞTİRDİĞİ SONUÇ:\n"+final}]));
+  if (!alive()) return "";
+  fill(bc, chk); collapse(bc);
+  if (!isOk(chk)) final = extractFinal(chk);
+  return final;
+}
 
 async function run(task){
   const my = ++runId;
@@ -262,6 +364,11 @@ async function run(task){
     if (!alive()) return; fill(b, t);
     final = t; by = NAME[mode];
     addFinalActions(b, t);
+  }
+  else if (mode==="parts"){
+    final = await runParts(task, ctx, withTask, A, B, alive);
+    if (!alive() || !final) return;
+    showFinal(final, by);
   }
   else if (mode==="team"){
     const b1 = bubble(A, NAME[A], "1 · taslak");
@@ -377,12 +484,24 @@ function collapse(b){
   b.appendChild(t);
 }
 function errInto(b, e){ b.className = "msg err"; b.querySelector(".body").textContent = String(e && e.message || e); }
+function findHtml(t){
+  const re = /```(?:html)?[ \t]*\n([\s\S]*?)```/gi; let m, best = "";
+  while ((m = re.exec(t))) if (/<(!doctype|html|body|canvas|script)/i.test(m[1]) && m[1].length > best.length) best = m[1];
+  return best;
+}
+function openPreview(html){
+  const pv = document.getElementById("preview");
+  document.getElementById("pvframe").srcdoc = html;
+  pv.classList.add("open");
+}
 function showFinal(text, by){
   const b = bubble("fin", "✅ Ortak Cevap · "+by, "");
   fill(b, text); addFinalActions(b, text);
 }
 function addFinalActions(b, text){
   const a = document.createElement("div"); a.className = "actions";
+  const html = findHtml(text);
+  if (html){ const r = document.createElement("button"); r.textContent = "▶ Çalıştır"; r.onclick = function(){ openPreview(html); }; a.appendChild(r); }
   const c = document.createElement("button"); c.textContent = "Kopyala";
   c.onclick = function(){ copyText(text); c.textContent = "Kopyalandı ✓"; setTimeout(function(){ c.textContent = "Kopyala"; }, 1500); };
   a.appendChild(c); b.appendChild(a);
@@ -392,7 +511,7 @@ function copyText(t){
   if (navigator.clipboard) navigator.clipboard.writeText(t).catch(function(){});
 }
 function showEmpty(){
-  chat.innerHTML = '<div class="empty"><b>Gemini ve Claude eşit bir ekip.</b><br>Patron yok: iş yükü yarı yarıya. Her mesajda başlayan taraf değişir; biri yazdığını diğeri onaylar ya da düzeltir.<br><br>'+
+  chat.innerHTML = '<div class="empty"><b>Gemini ve Claude eşit bir ekip.</b><br>Patron yok, iş yükü yarı yarıya.<br><br>🧩 <b>İş bölümü</b> modunda ör. “Bir yılan oyunu yapın, skor ve seviyeler olsun” yaz: görevi parçalara ayırırlar, her parçayı o işte daha iyi olan yapar, sonra birleştirirler. Oyun çıkarsa ▶ Çalıştır ile hemen oynarsın.<br><br>'+
     ((!S.gemKey || !S.claKey) ? '⚠️ Başlamak için ⚙︎ <b>Ayarlar</b>\'dan API anahtarlarını ekle.' : 'Hazır! Bir şey sor.')+'</div>';
 }
 function renderModes(){
@@ -490,6 +609,9 @@ document.querySelectorAll("a[data-url]").forEach(function(a){
   a.onclick = function(e){ e.preventDefault(); const u = a.getAttribute("data-url");
     if (window.AndroidBridge && AndroidBridge.openUrl) AndroidBridge.openUrl(u); else window.open(u, "_blank"); };
 });
+
+document.getElementById("pvClose").onclick = function(){ document.getElementById("preview").classList.remove("open"); document.getElementById("pvframe").srcdoc = ""; };
+document.getElementById("pvReload").onclick = function(){ const f = document.getElementById("pvframe"); const h = f.srcdoc; f.srcdoc = ""; setTimeout(function(){ f.srcdoc = h; }, 30); };
 
 /* ---------------- başlat ---------------- */
 renderModes(); renderLoad();
